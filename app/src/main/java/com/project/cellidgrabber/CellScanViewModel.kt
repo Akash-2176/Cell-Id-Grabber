@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -23,10 +24,27 @@ import androidx.lifecycle.MutableLiveData
 import java.time.Instant
 import kotlin.concurrent.thread
 
+/** One-shot event for LiveData (snackbars, share sheets). */
+class Event<T>(private val value: T) {
+    private var handled = false
+    fun take(): T? = if (handled) null else value.also { handled = true }
+}
+
+data class ExportResult(val uri: Uri, val name: String, val sha256: String, val readings: Int)
+
+data class UiState(
+    val scanning: Boolean = false,
+    val serving: List<CellSummary> = emptyList(),
+    val neighbours: List<CellSummary> = emptyList(),
+    val totalCells: Int = 0,
+    val readings: Int = 0,
+    val startedAtMs: Long? = null,
+    val location: Location? = null,
+)
+
 /**
- * Owns the scan loop so it survives screen rotation.
- * Polls every SIM with requestCellInfoUpdate (fresh modem data, no listeners to leak)
- * and tags every reading with time + GPS.
+ * Owns the scan loop so it survives rotation. Polls every SIM with requestCellInfoUpdate
+ * (fresh modem data, nothing to leak) and tags every reading with time and location.
  */
 class CellScanViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -45,17 +63,22 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
     private val observations = ArrayDeque<CellObservation>()
     private val summaries = LinkedHashMap<String, CellSummary>()
     private var lastLocation: Location? = null
+    private var startedAtMs: Long? = null
 
-    val cells = MutableLiveData<List<CellSummary>>(emptyList())
-    val status = MutableLiveData("Tap Start to begin logging.")
-    val scanning = MutableLiveData(false)
+    val state = MutableLiveData(UiState())
+    val message = MutableLiveData<Event<String>>()
+    val exported = MutableLiveData<Event<ExportResult>>()
 
-    // All four methods overridden on purpose: on Android 10 the last three are still abstract,
-    // and a lambda here crashes with AbstractMethodError.
+    // All four overridden on purpose: on Android 10 the last three are abstract and a lambda crashes.
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val prev = lastLocation
-            if (prev == null || location.time >= prev.time) lastLocation = location
+            // Take clearly newer fixes; among fixes of about the same age, keep the more accurate one.
+            val newer = prev == null || location.time > prev.time + 10_000
+            val sameAgeBetter = prev != null && location.time >= prev.time - 10_000 && location.accuracy <= prev.accuracy
+            if (newer || sameAgeBetter) {
+                lastLocation = location
+            }
         }
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {}
@@ -70,6 +93,9 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    val isScanning get() = state.value?.scanning == true
+    val hasData get() = observations.isNotEmpty()
+
     fun hasPermissions(): Boolean {
         val ctx = getApplication<Application>()
         return listOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.ACCESS_FINE_LOCATION).all {
@@ -78,13 +104,9 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun start() {
-        if (scanning.value == true) return
-        if (!hasPermissions()) {
-            status.value = "Phone and precise location permissions are required."
-            return
-        }
-        scanning.value = true
-        status.value = "Logging… keep the app open."
+        if (isScanning || !hasPermissions()) return
+        if (startedAtMs == null) startedAtMs = System.currentTimeMillis()
+        publish(scanning = true)
         startLocation()
         handler.post(tick)
     }
@@ -92,32 +114,37 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
     fun stop() {
         handler.removeCallbacks(tick)
         lm.removeUpdates(locationListener)
-        if (scanning.value == true) {
-            scanning.value = false
-            status.value = "Stopped. ${observations.size} readings, ${summaries.size} cells."
-        }
+        if (isScanning) publish(scanning = false)
     }
 
     fun clear() {
         observations.clear()
         summaries.clear()
-        cells.value = emptyList()
-        status.value = if (scanning.value == true) "Cleared. Still logging…" else "Cleared."
+        startedAtMs = if (isScanning) System.currentTimeMillis() else null
+        publish(scanning = isScanning)
     }
 
     @SuppressLint("MissingPermission")
     private fun startLocation() {
-        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        val providers = buildList {
+            add(LocationManager.GPS_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }
+        var anyEnabled = false
+        for (provider in providers) {
             try {
                 if (!lm.isProviderEnabled(provider)) continue
+                anyEnabled = true
                 lm.getLastKnownLocation(provider)?.let { locationListener.onLocationChanged(it) }
                 lm.requestLocationUpdates(provider, 2_000L, 0f, locationListener, Looper.getMainLooper())
             } catch (e: SecurityException) {
-                status.value = "Location permission missing — readings will have no GPS."
+                message.value = Event("Location permission missing. Readings will have no position.")
             } catch (e: IllegalArgumentException) {
                 // provider not present on this device
             }
         }
+        if (!anyEnabled) message.value = Event("Location is off. Turn it on to tag readings with position.")
     }
 
     @SuppressLint("MissingPermission")
@@ -126,7 +153,7 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
         val targets = if (subs.isEmpty()) {
             listOf(Triple(tm, 0, tm.networkOperatorName.orEmpty()))
         } else {
-            subs.map { Triple(tm.createForSubscriptionId(it.subscriptionId), it.simSlotIndex + 1, it.carrierName?.toString().orEmpty()) }
+            subs.map { Triple(tm.createForSubscriptionId(it.subscriptionId), it.simSlotIndex + 1, carrierName(it.carrierName, it.displayName)) }
         }
         for ((t, slot, carrier) in targets) {
             try {
@@ -139,13 +166,20 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 })
             } catch (e: SecurityException) {
-                status.value = "Permission revoked — stop and grant permissions again."
+                stop()
+                message.value = Event("Permission was revoked. Tap Start to grant it again.")
             }
         }
     }
 
+    private fun carrierName(carrier: CharSequence?, display: CharSequence?): String {
+        val c = carrier?.toString()?.trim().orEmpty()
+        val d = display?.toString()?.trim().orEmpty()
+        return c.ifEmpty { d }
+    }
+
     private fun ingest(list: List<CellInfo>, slot: Int, carrier: String) {
-        if (scanning.value != true) return
+        if (!isScanning) return
         val now = System.currentTimeMillis()
         val loc = lastLocation
         for (info in list) {
@@ -154,31 +188,44 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
             observations.addLast(o)
             summaries[o.key] = summaries[o.key]?.update(o) ?: CellSummary.from(o)
         }
+        publish(scanning = true)
+    }
+
+    private fun publish(scanning: Boolean) {
+        val now = System.currentTimeMillis()
         val fresh = now - 3 * POLL_INTERVAL_MS
-        cells.value = summaries.values.sortedWith(
-            compareByDescending<CellSummary> { it.last.serving && it.last.timestampMs >= fresh }
-                .thenByDescending { it.last.timestampMs }
+        // Live view shows only what was seen in the last few polls; history stays in the CSV.
+        val live = summaries.values.filter { !scanning || it.last.timestampMs >= fresh }
+        val serving = live.filter { it.last.serving }
+            .groupBy { it.last.simSlot }.map { (_, cells) -> cells.maxBy { it.last.timestampMs } }
+            .sortedBy { it.last.simSlot }
+        val neighbours = (live - serving.toSet()).sortedByDescending { it.last.dbm ?: Int.MIN_VALUE }
+        state.value = UiState(
+            scanning = scanning,
+            serving = serving,
+            neighbours = neighbours,
+            totalCells = summaries.size,
+            readings = observations.size,
+            startedAtMs = startedAtMs,
+            location = lastLocation,
         )
-        val gps = if (loc != null) "GPS ±${loc.accuracy.toInt()} m" else "waiting for GPS"
-        status.value = "Logging… ${summaries.size} cells, ${observations.size} readings, $gps"
     }
 
     /** Writes the full timestamped log as CSV to Documents/CellIdGrabber, plus a .sha256 file. */
     fun export() {
         if (observations.isEmpty()) {
-            status.value = "Nothing to export yet."
+            message.value = Event("Nothing to export yet. Tap Start first.")
             return
         }
         val snapshot = observations.toList()
         val ctx = getApplication<Application>()
-        status.value = "Exporting ${snapshot.size} readings…"
         thread(name = "csv-export") {
-            val message = try {
+            try {
                 val version = try {
                     ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
                 } catch (e: Exception) { "?" }
                 val meta = linkedMapOf(
-                    "app" to "Cell-ID Grabber $version",
+                    "app" to "Cell-ID Grabber $version by EzuraArc (ezuraarc.com)",
                     "exported_at" to Instant.now().toString(),
                     "device" to "${Build.MANUFACTURER} ${Build.MODEL}",
                     "android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
@@ -187,17 +234,16 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
                 val bytes = CsvExporter.toCsv(snapshot, meta).toByteArray(Charsets.UTF_8)
                 val hash = CsvExporter.sha256Hex(bytes)
                 val name = "cells_${System.currentTimeMillis()}.csv"
-                write(name, "text/csv", bytes)
+                val uri = write(name, "text/csv", bytes)
                 write("$name.sha256", "text/plain", "$hash  $name\n".toByteArray(Charsets.UTF_8))
-                "Saved Documents/$EXPORT_DIR/$name\nSHA-256: $hash"
+                exported.postValue(Event(ExportResult(uri, name, hash, snapshot.size)))
             } catch (e: Exception) {
-                "Export failed: ${e.message}"
+                message.postValue(Event("Export failed: ${e.message}"))
             }
-            status.postValue(message)
         }
     }
 
-    private fun write(name: String, mime: String, bytes: ByteArray) {
+    private fun write(name: String, mime: String, bytes: ByteArray): Uri {
         val resolver = getApplication<Application>().contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -209,6 +255,7 @@ class CellScanViewModel(app: Application) : AndroidViewModel(app) {
         resolver.openOutputStream(uri).use { out ->
             requireNotNull(out) { "could not open $name" }.write(bytes)
         }
+        return uri
     }
 
     override fun onCleared() {

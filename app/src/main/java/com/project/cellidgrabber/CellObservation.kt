@@ -22,6 +22,8 @@ data class CellObservation(
     val lat: Double?,
     val lon: Double?,
     val accuracyM: Float?,
+    val locationProvider: String? = null,  // gps / network / fused
+    val locationAgeS: Long? = null,        // how old the fix was when this reading was taken
 ) {
     /** Identity of the physical cell as seen from one SIM. Neighbours without a CID fall back to PCI + channel. */
     val key: String
@@ -30,6 +32,8 @@ data class CellObservation(
     /** LTE only: eNodeB ID and sector, derived from the 28-bit ECI (ECI = eNB * 256 + sector). */
     val enodeb: Long? get() = if (rat == "LTE") cellId?.let { it shr 8 } else null
     val sector: Long? get() = if (rat == "LTE") cellId?.let { it and 0xFF } else null
+
+    val band: String? get() = RadioInfo.band(rat, channel)
 }
 
 /** Rolled-up view of one cell for the on-screen table. */

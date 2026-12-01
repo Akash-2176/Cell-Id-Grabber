@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- EzuraArc brand palette (Assets/EzuraArc Brand Presentation.png) -->
 <resources>
-    <color name="app_background">#DEDEDE</color> <!-- White -->
-    <color name="top_bar">#0000AF</color> <!-- Purple -->
-    <color name="title_background">#4248D1</color> <!-- Blue -->
-    <color name="button_background">#3700e1</color> <!-- Purple -->
-    <color name="button_text">#FFFFFF</color> <!-- White -->
-    <color name="text_color">#000000</color> <!-- Black -->
+    <color name="brand_orange">#FF6A3D</color>
+    <color name="brand_orange_dark">#D74018</color>
+    <color name="brand_grey">#62636E</color>
+    <color name="brand_bg">#0B0F17</color>
+    <color name="surface">#151A24</color>
+    <color name="surface_high">#1E2430</color>
+    <color name="outline">#2A3140</color>
+    <color name="text_primary">#F3F3F1</color>
+    <color name="text_muted">#9A9CA8</color>
+
+    <!-- signal levels: very weak .. excellent -->
+    <color name="signal_0">#FF453A</color>
+    <color name="signal_1">#FF6A3D</color>
+    <color name="signal_2">#FFB020</color>
+    <color name="signal_3">#9BD35A</color>
+    <color name="signal_4">#34C759</color>
 </resources>
