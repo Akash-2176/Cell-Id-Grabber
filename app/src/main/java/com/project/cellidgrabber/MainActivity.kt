@@ -1,246 +1,105 @@
 package com.project.cellidgrabber
 
 import android.Manifest
-import android.content.ContentValues
-import android.content.pm.PackageManager
-import android.os.Build
+import android.graphics.Typeface
 import android.os.Bundle
-import android.os.Environment
-import android.provider.MediaStore
-import android.telephony.CellInfo
-import android.telephony.TelephonyCallback
-import android.telephony.TelephonyManager
-import android.telephony.PhoneStateListener
-import android.util.Log
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.TableLayout
 import android.widget.TableRow
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
-import java.lang.Exception
+import androidx.lifecycle.ViewModelProvider
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var telephonyManager: TelephonyManager
-    private lateinit var cellTowerTable: TableLayout
+    private lateinit var vm: CellScanViewModel
+    private lateinit var table: TableLayout
+    private lateinit var statusView: TextView
     private lateinit var startStopButton: Button
-    private lateinit var clearButton: Button
-    private lateinit var saveButton: Button
-    private lateinit var contentTextView: TextView
 
-    private var isCollectingData = false
-    private val cellTowerData = mutableListOf<CellTower>()
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (vm.hasPermissions()) vm.start() else statusView.setText(R.string.permissions_denied)
+        }
+
+    private val headers = listOf("", "SIM", "RAT", "MCC-MNC", "LAC/TAC", "CELL ID", "eNB-SEC", "PCI", "dBm", "×")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        contentTextView = findViewById(R.id.content)
-        cellTowerTable = findViewById(R.id.cellTowerTable)
+        vm = ViewModelProvider(this)[CellScanViewModel::class.java]
+        table = findViewById(R.id.cellTowerTable)
+        statusView = findViewById(R.id.content)
         startStopButton = findViewById(R.id.startStopButton)
-        clearButton = findViewById(R.id.clearButton)
-        saveButton = findViewById(R.id.saveButton)
 
-        telephonyManager = getSystemService(TELEPHONY_SERVICE) as TelephonyManager
-
-        // Check permissions
-        checkPermissions()
-
-        startStopButton.setOnClickListener { toggleDataCollection() }
-        clearButton.setOnClickListener { clearData() }
-        saveButton.setOnClickListener { saveData() }
-
-        // Show initial structure
-        updateTable()
-    }
-
-    private fun checkPermissions() {
-        val permissionsToRequest = mutableListOf<String>()
-
-        // Check for phone state and location permissions
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
-            permissionsToRequest.add(Manifest.permission.READ_PHONE_STATE)
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            permissionsToRequest.add(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            permissionsToRequest.add(Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
-
-        // Request permissions if needed
-        if (permissionsToRequest.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, permissionsToRequest.toTypedArray(), 101)
-        }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101) {
-            if (grantResults.isNotEmpty()) {
-                var allGranted = true
-                for (result in grantResults) {
-                    if (result != PackageManager.PERMISSION_GRANTED) {
-                        allGranted = false
-                        break
-                    }
-                }
-                if (allGranted) {
-                    // All permissions granted, proceed with your logic
-                    getCellTowerInfo()
-                } else {
-                    contentTextView.text = getString(R.string.permissions_denied)
-                }
+        startStopButton.setOnClickListener {
+            when {
+                vm.scanning.value == true -> vm.stop()
+                vm.hasPermissions() -> vm.start()
+                else -> permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                    )
+                )
             }
         }
-    }
+        findViewById<Button>(R.id.clearButton).setOnClickListener { vm.clear() }
+        findViewById<Button>(R.id.saveButton).setOnClickListener { vm.export() }
 
-    private fun toggleDataCollection() {
-        if (!isCollectingData) {
-            isCollectingData = true
-            startStopButton.text = getString(R.string.refresh)
-            getCellTowerInfo()
-        } else {
-            getCellTowerInfo() // Refresh the data
+        vm.status.observe(this) { statusView.text = it }
+        vm.cells.observe(this) { render(it) }
+        vm.scanning.observe(this) { on ->
+            startStopButton.setText(if (on) R.string.stop else R.string.start)
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
-    private fun clearData() {
-        cellTowerData.clear()
-        updateTable()
-        startStopButton.text = getString(R.string.start)
-        isCollectingData = false
-        Log.d("ClearData", "Cell tower data cleared")
+    override fun onStop() {
+        super.onStop()
+        // Android does not allow cell scans from the background without extra permissions,
+        // so logging stops when the app leaves the screen (rotation is fine).
+        if (!isChangingConfigurations) vm.stop()
     }
 
-    private fun saveData() {
-        val fileName = "cell_tower_data_${System.currentTimeMillis()}.txt"
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS)
-        }
-
-        val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
-
-        if (uri != null) {
-            try {
-                contentResolver.openOutputStream(uri).use { outputStream ->
-                    cellTowerData.forEachIndexed { index, tower ->
-                        val line = "${index + 1}. MCC: ${tower.mcc}, MNC: ${tower.mnc}, LAC: ${tower.lac}, CID: ${tower.cid}\n"
-                        outputStream?.write(line.toByteArray())
-                    }
-                }
-                Log.d("SaveData", "Data saved successfully to $uri")
-                contentTextView.text = "Data saved to ${uri.path}"
-            } catch (e: Exception) {
-                Log.e("SaveData", "Error saving data: ${e.message}")
-            }
-        } else {
-            Log.e("SaveData", "Failed to create output stream")
+    private fun render(cells: List<CellSummary>) {
+        table.removeAllViews()
+        table.addView(row(headers, bold = true))
+        for (s in cells) {
+            val o = s.last
+            table.addView(
+                row(
+                    listOf(
+                        if (o.serving) "★" else "",
+                        if (o.simSlot == 0) "-" else o.simSlot.toString(),
+                        o.rat,
+                        if (o.mcc != null && o.mnc != null) "${o.mcc}-${o.mnc}" else "-",
+                        o.area?.toString() ?: "-",
+                        o.cellId?.toString() ?: "-",
+                        if (o.enodeb != null) "${o.enodeb}-${o.sector}" else "-",
+                        o.pci?.toString() ?: "-",
+                        o.dbm?.toString() ?: "-",
+                        s.samples.toString(),
+                    ),
+                    bold = o.serving,
+                )
+            )
         }
     }
 
-    private fun getCellTowerInfo() {
-        try {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    // Use TelephonyCallback for Android 12+
-                    val telephonyCallback = object : TelephonyCallback(), TelephonyCallback.CellInfoListener {
-                        override fun onCellInfoChanged(cellInfo: List<CellInfo>) {
-                            updateCellTowerData(cellInfo)
-                        }
-                    }
-                    telephonyManager.registerTelephonyCallback(mainExecutor, telephonyCallback)
-                } else {
-                    // Use PhoneStateListener for Android < 12
-                    val phoneStateListener = object : PhoneStateListener() {
-                        override fun onCellInfoChanged(cellInfo: List<CellInfo>) {
-                            updateCellTowerData(cellInfo)
-                        }
-                    }
-                    telephonyManager.listen(phoneStateListener, PhoneStateListener.LISTEN_CELL_INFO)
-                }
-            } else {
-                contentTextView.text = getString(R.string.permissions_denied)
-            }
-        } catch (e: SecurityException) {
-            Log.e("CellInfoError", "Permission not granted: ${e.message}")
-            contentTextView.text = getString(R.string.error_retrieving)
+    private fun row(values: List<String>, bold: Boolean) = TableRow(this).apply {
+        values.forEach { v ->
+            addView(TextView(this@MainActivity).apply {
+                text = v
+                setBackgroundResource(R.drawable.cell_border)
+                setPadding(12, 8, 12, 8)
+                if (bold) setTypeface(typeface, Typeface.BOLD)
+            })
         }
     }
-
-    private fun updateCellTowerData(cellInfoList: List<CellInfo>) {
-        Log.d("CellInfoDebug", "CellInfo list size: ${cellInfoList.size}")
-        if (cellInfoList.isNotEmpty()) {
-            for (cellInfo in cellInfoList) {
-                when (cellInfo) {
-                    is android.telephony.CellInfoLte -> {
-                        val cellIdentityLte = cellInfo.cellIdentity
-                        val mcc = cellIdentityLte.mccString?.toIntOrNull() ?: 0
-                        val mnc = cellIdentityLte.mncString?.toIntOrNull() ?: 0
-                        val lac = cellIdentityLte.tac
-                        val cid = cellIdentityLte.ci
-
-                        if (mcc > 0 && mnc > 0 && lac != 65535 && cid != 268435455) {
-                            val tower = CellTower(mcc, mnc, lac, cid)
-                            if (!cellTowerData.contains(tower)) {
-                                cellTowerData.add(tower)
-                            }
-                        }
-                    }
-                    is android.telephony.CellInfoGsm -> {
-                        val cellIdentityGsm = cellInfo.cellIdentity
-                        val mcc = cellIdentityGsm.mccString?.toIntOrNull() ?: 0
-                        val mnc = cellIdentityGsm.mncString?.toIntOrNull() ?: 0
-                        val lac = cellIdentityGsm.lac
-                        val cid = cellIdentityGsm.cid
-
-                        if (mcc > 0 && mnc > 0 && lac != 65535 && cid != 268435455) {
-                            val tower = CellTower(mcc, mnc, lac, cid)
-                            if (!cellTowerData.contains(tower)) {
-                                cellTowerData.add(tower)
-                            }
-                        }
-                    }
-                }
-            }
-            updateTable()
-        } else {
-            contentTextView.text = getString(R.string.no_cell_info)
-        }
-    }
-
-    private fun updateTable() {
-        cellTowerTable.removeViews(1, cellTowerTable.childCount - 1) // Clear existing rows
-        for ((index, tower) in cellTowerData.withIndex()) {
-            val tableRow = TableRow(this)
-
-            // Function to create a consistent TextView
-            fun createCell(text: String): TextView {
-                return TextView(this).apply {
-                    this.text = text
-                    setBackgroundResource(R.drawable.cell_border)
-                    setPadding(8, 8, 8, 8)
-                    layoutParams = TableRow.LayoutParams(0, TableRow.LayoutParams.WRAP_CONTENT, 1f)
-                }
-            }
-
-            // Add cells to the row
-            tableRow.addView(createCell((index + 1).toString()))
-            tableRow.addView(createCell(tower.mcc.toString()))
-            tableRow.addView(createCell(tower.mnc.toString()))
-            tableRow.addView(createCell(tower.lac.toString()))
-            tableRow.addView(createCell(tower.cid.toString()))
-
-            cellTowerTable.addView(tableRow)
-        }
-    }
-
-
-    data class CellTower(val mcc: Int, val mnc: Int, val lac: Int, val cid: Int)
 }
