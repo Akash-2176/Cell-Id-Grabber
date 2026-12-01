@@ -1,144 +1,89 @@
 # Cell-ID Grabber
 
-**Cell-ID Grabber** is an Android application that collects and displays cell tower information, including Mobile Country Code (MCC), Mobile Network Code (MNC), Location Area Code (LAC), and Cell ID (CID). The app provides an easy-to-use interface for viewing, refreshing, clearing, and saving cell tower data.
+**Open-source Android cell tower logger.** Reads the cell towers your phone sees (MCC, MNC, LAC/TAC, Cell ID, eNodeB, PCI, ARFCN, signal) across **2G, 3G, 4G LTE and 5G NR**, on **both SIMs**, and tags every reading with **time and GPS**. Exports a CSV log with a **SHA-256 hash** so the file can be shown to be unchanged later.
+
+Originally built for the **Namakkal Cyber Cell** (Tamil Nadu Police) for on-ground cell site verification: standing at a location and recording which towers actually serve it, to compare against operator CDR / tower-dump records.
+
+No ads, no tracking, no network access. Nothing leaves the phone unless you share the export.
 
 ---
 
-## Features
+## What it does
 
-- **Retrieve Cell Tower Information:**
-  - Collect data such as MCC, MNC, LAC, and CID from nearby cell towers.
-- **Real-Time Refresh:**
-  - Update cell tower data dynamically with a single tap.
-- **Save Data:**
-  - Save collected data to a `.txt` file in the device's documents folder.
-- **Clear Data:**
-  - Easily reset the displayed information to start fresh.
-- **Permissions Handling:**
-  - Automatically checks and requests necessary permissions for location and telephony services.
-
----
+| | |
+|---|---|
+| **All network types** | GSM, WCDMA, LTE, 5G NR (standalone and NSA anchor) |
+| **Dual SIM** | Scans every active SIM separately and labels each row with its slot |
+| **Serving vs neighbour** | ★ marks the cell the phone is actually registered on |
+| **LTE eNodeB + sector** | Splits the 28-bit ECI into eNB ID and sector |
+| **Exact codes** | MCC/MNC kept as text, so `05` and `005` stay different |
+| **Time + location** | Every reading has an ISO timestamp, GPS lat/lon and accuracy |
+| **Evidence-friendly export** | CSV + `.sha256` file in `Documents/CellIdGrabber/` |
+| **Fresh data** | Asks the modem for a new scan every 5 seconds (no stale cache) |
 
 ## Screenshots
 
-| Feature                  | Screenshot |
-|--------------------------|------------|
-| **Main Screen**          |<img src="demo/Home-Screen.jpeg" alt="Home Page Screenshot" width="240">|
-| **Table of Cell Towers** |<img src="demo/Tower-List-Screen.jpeg" alt="Home Page Screenshot" width="240">|
-| **Save Confirmation**    |<img src="demo/Save-Conformation.jpeg" alt="Home Page Screenshot" width="240">|
+| Main screen | Tower list | Saved |
+|---|---|---|
+| <img src="demo/Home-Screen.jpeg" width="220"> | <img src="demo/Tower-List-Screen.jpeg" width="220"> | <img src="demo/Save-Conformation.jpeg" width="220"> |
 
----
+*(Screenshots are from v1; v2 adds the SIM, RAT, eNB and dBm columns.)*
 
-## Installation
+## Install
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/cell-id-grabber.git
-   ```
+Download the latest APK from **[Releases](https://github.com/Akash-2176/Cell-Id-Grabber/releases)** and install it (allow "install unknown apps" when asked).
 
-2. Open the project in **Android Studio**:
-   - File > Open > Select the project folder.
+Requires **Android 10 (API 29) or newer**.
 
-3. Sync Gradle:
-   Android Studio will automatically sync Gradle dependencies.
+## Use
 
-4. Build the project:
-   - Use the "Build" option in the top menu or the green hammer icon.
+1. Tap **Start** and allow *Phone* and *Precise location*.
+2. Keep the app open. The screen stays on while logging. Logging stops if you leave the app, because Android blocks background cell scans.
+3. Tap **Export CSV**. The file path and its SHA-256 appear on screen.
 
-5. Run the app:
-   - Connect an Android device or use an emulator, then click the "Run" button.
+To check a file later: `sha256sum -c cells_XXXXXXXX.csv.sha256`
 
----
+## CSV columns
 
-## Usage
+`timestamp_iso, timestamp_ms, sim_slot, carrier, rat, serving, mcc, mnc, lac_tac, cell_id, enodeb_id, sector, pci_psc_bsic, arfcn, dbm, lat, lon, location_accuracy_m`
 
-1. **Grant Permissions:**
-   When you launch the app for the first time, it will request the following permissions:
-   - `READ_PHONE_STATE`
-   - `ACCESS_FINE_LOCATION`
-   - `ACCESS_COARSE_LOCATION`
-
-2. **Collect Data:**
-   - Tap the **"Start/Stop"** button to begin collecting cell tower data.
-   - Data will be displayed in a tabular format.
-
-3. **Refresh Data:**
-   - Tap **"Refresh"** (when data collection is active) to update the displayed information.
-
-4. **Clear Data:**
-   - Tap the **"Clear"** button to reset the table.
-
-5. **Save Data:**
-   - Tap **"Save"** to export the data as a `.txt` file in your device’s Documents folder.
-
----
-
-## Requirements
-
-- **Minimum Android Version:** Android 8.0 (API 26)
-- **Permissions Required:**
-  - Phone State
-  - Fine Location
-  - Coarse Location
-
----
+Lines starting with `#` at the top record the app version, device model, Android version and export time.
 
 ## Permissions
 
-The app requires the following permissions to function:
+| Permission | Why |
+|---|---|
+| `READ_PHONE_STATE` | List active SIMs |
+| `ACCESS_FINE_LOCATION` | Android requires it to read cell info; also used for GPS tags |
+| `ACCESS_COARSE_LOCATION` | Requested together with fine location |
 
-1. **Phone State:**
-   - To retrieve cell tower information from the device's telephony services.
+No internet permission, no background location, no storage permission (export uses MediaStore).
 
-2. **Fine and Coarse Location:**
-   - To access cell tower location data.
+## Limits
 
-The app will prompt the user to grant these permissions during runtime. If permissions are denied, the app will display an error message.
+- What you see depends on the phone's modem. Some devices hide neighbour cell IDs or 5G NR details.
+- This shows what **this phone** sees at **this place and time**. It is a field aid, not a substitute for operator records or a calibrated RF survey.
 
----
+## Build
 
-## Technologies Used
+```bash
+git clone https://github.com/Akash-2176/Cell-Id-Grabber.git
+cd Cell-Id-Grabber
+./gradlew testDebugUnitTest assembleDebug
+```
 
-- **Kotlin**
-- **Android SDK**
-- **TelephonyManager API**
-- **MediaStore API**
-- **TableLayout and UI Components**
+Kotlin, Android SDK only (TelephonyManager, SubscriptionManager, LocationManager, MediaStore). No third-party libraries.
 
----
+Pushing a tag like `v2.0.0` builds the APK on GitHub Actions and attaches it to a release. For a signed release APK, add these repository secrets: `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`. Without them the release gets the debug APK.
 
 ## Contributing
 
-We welcome contributions to improve the app!
-
-1. Fork the repository.
-2. Create a new branch:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-3. Make your changes and commit them:
-   ```bash
-   git commit -m "Add your message here"
-   ```
-4. Push your branch:
-   ```bash
-   git push origin feature/your-feature-name
-   ```
-5. Open a pull request.
-
----
+Issues and pull requests are welcome. Please describe the phone model and Android version when reporting missing cells.
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE.txt) file for details.
-
----
+MIT. See [LICENSE](LICENSE.txt).
 
 ## Contact
 
-For any inquiries or issues, feel free to reach out:
-- **Author:** Akash 😉
-- **Email:** akashthewarrior2176@gmail.com
-- **GitHub:** [Akash-2176](https://github.com/Akash-2176)
-
----
+**Akash MG** · akashthewarrior2176@gmail.com · [GitHub](https://github.com/Akash-2176)
