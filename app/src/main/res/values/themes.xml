@@ -1,12 +1,27 @@
 <resources>
-    <style name="AppTheme.Light" parent="Theme.MaterialComponents.Light.NoActionBar">
-        <item name="colorPrimary">@color/top_bar</item>
-        <item name="colorPrimaryVariant">@color/top_bar</item>
-        <item name="colorOnPrimary">@color/button_text</item>
-        <item name="colorSecondary">@color/button_background</item>
-        <item name="colorSecondaryVariant">@color/button_background</item>
-        <item name="colorOnSecondary">@color/button_text</item>
-        <item name="android:windowBackground">@color/app_background</item>
-        <item name="android:textColor">@color/text_color</item>
+    <style name="AppTheme" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/brand_orange</item>
+        <item name="colorPrimaryVariant">@color/brand_orange_dark</item>
+        <item name="colorOnPrimary">@color/brand_bg</item>
+        <item name="colorSecondary">@color/brand_orange</item>
+        <item name="colorOnSecondary">@color/brand_bg</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="android:colorBackground">@color/brand_bg</item>
+        <item name="android:windowBackground">@color/brand_bg</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_muted</item>
+        <item name="android:statusBarColor">@color/brand_bg</item>
+        <item name="android:navigationBarColor">@color/brand_bg</item>
+    </style>
+
+    <!-- One label/value cell in the serving-cell grid -->
+    <style name="Field">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
     </style>
 </resources>

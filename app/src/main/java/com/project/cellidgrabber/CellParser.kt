@@ -29,7 +29,8 @@ object CellParser {
             }
             is CellInfoNr -> (info.cellIdentity as CellIdentityNr).let { id ->
                 obs(now, simSlot, carrier, "NR", info.isRegistered, id.mccString, id.mncString,
-                    id.tac.validArea(), id.nci.valid(), id.pci.valid(), id.nrarfcn.valid(), info.cellSignalStrength.dbm.valid(), loc)
+                    id.tac.validArea(), id.nci.valid()?.takeIf { it != LEGACY_28BIT_INVALID },
+                    id.pci.valid(), id.nrarfcn.valid(), info.cellSignalStrength.dbm.valid(), loc)
             }
             is CellInfoWcdma -> info.cellIdentity.let { id ->
                 obs(now, simSlot, carrier, "WCDMA", info.isRegistered, id.mccString, id.mncString,
@@ -56,5 +57,7 @@ object CellParser {
         mcc = mcc.validCode(), mnc = mnc.validCode(), area = area, cellId = cellId,
         pci = pci, channel = channel, dbm = dbm,
         lat = loc?.latitude, lon = loc?.longitude, accuracyM = loc?.takeIf { it.hasAccuracy() }?.accuracy,
+        locationProvider = loc?.provider,
+        locationAgeS = loc?.let { ((now - it.time) / 1000).coerceAtLeast(0) },
     )
 }

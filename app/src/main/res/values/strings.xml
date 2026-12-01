@@ -1,13 +1,35 @@
 <resources>
     <string name="app_name">Cell-ID Grabber</string>
-    <string name="title">CELL-ID GRABBER</string>
-    <string name="developed_by">Built for Namakkal Cyber Cell · by Akash MG</string>
-    <string name="contact_7305594291">Contact: 7305594291</string>
-    <string name="email_akashthewarrior2176_gmail_com">Email: akashthewarrior2176@gmail.com</string>
-    <string name="permissions_denied">Permissions denied. Phone and precise location are needed to read cell info.</string>
-    <string name="legend">★ = serving cell · eNB-SEC = LTE eNodeB and sector · × = readings</string>
+    <string name="by_ezuraarc">by EzuraArc</string>
+
+    <string name="status_idle">IDLE</string>
+    <string name="status_live">● LIVE</string>
+
+    <string name="empty_title">See every tower around you</string>
+    <string name="empty_body">1. Tap Start and allow Phone and Location.\n2. Keep the app open. It reads the towers every 5 seconds on every SIM.\n3. Tap Export to save a time- and GPS-stamped CSV with a SHA-256 hash, then share it.</string>
+
+    <string name="serving">SERVING</string>
+    <string name="tap_to_copy">Tap to copy cell identity</string>
+    <string name="nearby_cells">Nearby cells · %d</string>
+
     <string name="start">Start</string>
     <string name="stop">Stop</string>
     <string name="clear">Clear</string>
-    <string name="export_csv">Export CSV</string>
+    <string name="export_csv">Export</string>
+    <string name="share">Share</string>
+    <string name="settings">Settings</string>
+
+    <string name="clear_title">Clear all readings?</string>
+    <string name="clear_body">This removes everything logged so far. Export first if you need it.</string>
+    <string name="copied">Copied</string>
+    <string name="permissions_denied">Phone and precise location are needed to read cell towers.</string>
+    <string name="exported">Saved %1$d readings · SHA-256 %2$s…</string>
+
+    <string name="footer">Built by EzuraArc · Need a custom field app? Tap here</string>
+    <string name="about_title">EzuraArc</string>
+    <string name="about_body">Cell-ID Grabber is a free, open-source tool built by EzuraArc.\n\nWe build custom mobile apps, field tools and web platforms for teams in police, telecom, logistics and business.\n\nWhere dreams are crafted to reality.\n\nhello@ezuraarc.com\n+91 95002 64291\nwww.ezuraarc.com</string>
+    <string name="about_email">Email us</string>
+    <string name="about_whatsapp">WhatsApp</string>
+    <string name="about_website">Website</string>
+    <string name="email_subject">Custom app enquiry (via Cell-ID Grabber)</string>
 </resources>

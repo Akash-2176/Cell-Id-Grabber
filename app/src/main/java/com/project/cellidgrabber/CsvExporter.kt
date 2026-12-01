@@ -11,7 +11,7 @@ object CsvExporter {
     val COLUMNS = listOf(
         "timestamp_iso", "timestamp_ms", "sim_slot", "carrier", "rat", "serving",
         "mcc", "mnc", "lac_tac", "cell_id", "enodeb_id", "sector", "pci_psc_bsic",
-        "arfcn", "dbm", "lat", "lon", "location_accuracy_m",
+        "arfcn", "band", "dbm", "lat", "lon", "location_accuracy_m", "location_provider", "location_age_s",
     )
 
     private val ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME
@@ -28,7 +28,7 @@ object CsvExporter {
                 ISO.format(Instant.ofEpochMilli(o.timestampMs).atZone(zone)),
                 o.timestampMs, o.simSlot, o.carrier, o.rat, o.serving,
                 o.mcc, o.mnc, o.area, o.cellId, o.enodeb, o.sector, o.pci,
-                o.channel, o.dbm, o.lat, o.lon, o.accuracyM,
+                o.channel, o.band, o.dbm, o.lat, o.lon, o.accuracyM, o.locationProvider, o.locationAgeS,
             )
             append(row.joinToString(",") { escape(it) }).append('\n')
         }
